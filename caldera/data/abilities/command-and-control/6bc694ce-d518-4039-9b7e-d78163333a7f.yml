@@ -1,0 +1,16 @@
+- requirements: []
+  name: comand
+  tactic: command-and-control
+  singleton: false
+  repeatable: false
+  executors:
+  - cleanup: []
+    timeout: 60
+    platform: darwin
+    name: sh
+    payloads: []
+    parsers: []
+    command: whoami
+  technique_id: ' T1564.001'
+  technique_name: mytechnique
+  id: 6bc694ce-d518-4039-9b7e-d78163333a7f

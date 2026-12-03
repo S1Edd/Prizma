@@ -1,0 +1,13 @@
+*
+!app/
+!app/**
+!conf/
+!conf/**
+!server.py
+!plugins/
+!plugins/sandcat/
+!plugins/sandcat/**
+conf/local.yml
+**/.git/
+**/__pycache__/
+**/.calderavenv/

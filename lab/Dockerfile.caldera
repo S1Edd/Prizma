@@ -1,0 +1,10 @@
+FROM golang:1.27-alpine AS go-runtime
+
+FROM prizma-caldera:web
+WORKDIR /srv/caldera
+COPY --from=go-runtime /usr/local/go /usr/local/go
+ENV PATH="/usr/local/go/bin:${PATH}"
+COPY . .
+RUN pip install --no-cache-dir -r requirements.txt PyJWT
+ENTRYPOINT ["python", "server.py"]
+CMD ["--insecure"]

@@ -1,0 +1,15 @@
+- requirements: []
+  name: my
+  description: my
+  tactic: my
+  technique_id: my
+  technique_name: my
+  executors:
+  - cleanup: []
+    timeout: 60
+    platform: linux
+    name: sh
+    payloads: []
+    parsers: []
+    command: whoami
+  id: f8471b9f-e610-495c-a26b-60e93d8e9e99

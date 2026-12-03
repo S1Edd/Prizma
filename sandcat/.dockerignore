@@ -1,0 +1,4 @@
+*
+!gocat/
+!gocat/**
+!Dockerfile.prizma

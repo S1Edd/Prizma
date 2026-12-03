@@ -1,0 +1,106 @@
+name: prizma-lab
+services:
+  waf:
+    image: prizma-lab-waf:local
+    build:
+      context: ../spm/secure-proxy-manager/waf-go
+    environment:
+      WAF_TRAFFIC_LOG_PATH: /var/lib/waf/waf_traffic.jsonl
+      HTTP_CAPTURE_ENABLED: "1"
+    volumes:
+      - ../spm/secure-proxy-manager/config:/config:ro
+      - waf-traffic:/var/lib/waf
+      - http-capture:/var/lib/spm-capture
+      - service-token:/var/lib/spm-service-token:ro
+    networks: [management]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  backend:
+    image: prizma-lab-backend:local
+    build:
+      context: ../spm/secure-proxy-manager/backend-go
+    env_file: ../spm/secure-proxy-manager/.env
+    environment:
+      PROXY_HOST: proxy
+      PROXY_PORT: "3128"
+      WAF_TRAFFIC_LOG_PATH: /var/lib/waf/waf_traffic.jsonl
+    volumes:
+      - ../spm/secure-proxy-manager/config:/config
+      - ../spm/secure-proxy-manager/data:/data
+      - ../spm/secure-proxy-manager/logs:/logs
+      - http-capture:/var/lib/spm-capture
+      - service-token:/var/lib/spm-service-token
+      - proxy-secrets:/secrets
+    networks: [management]
+
+  web:
+    image: prizma-lab-spm-web:local
+    build:
+      context: ./lab/spm-web-context
+      dockerfile: ../Dockerfile.spm-web
+    environment:
+      BACKEND_URL: http://backend:5000
+    ports: ["127.0.0.1:18443:8443"]
+    volumes:
+      - web-tls:/etc/nginx/ssl
+    depends_on: [backend]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8011/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    networks: [management, uiport]
+
+  proxy:
+    image: prizma-lab-proxy:local
+    build:
+      context: ../spm/secure-proxy-manager/proxy
+    entrypoint: ["squid", "-N", "-f", "/lab/squid.conf"]
+    volumes:
+      - ./lab/squid.conf:/lab/squid.conf:ro
+      - ./state/proxy-tls:/tls:ro
+      - ../spm/secure-proxy-manager/logs:/var/log/squid
+    depends_on:
+      waf: {condition: service_healthy}
+    networks: [clientnet, servernet, management]
+
+  caldera:
+    image: prizma-lab-caldera:local
+    build:
+      context: ./lab/caldera-context
+      dockerfile: ../Dockerfile.caldera
+    volumes:
+      - caldera-full-data:/srv/caldera/data
+    command: ["--insecure", "--plugins", "access,atomic,compass,debrief,fieldmanual,manx,response,sandcat,stockpile,training,magma"]
+    ports: ["127.0.0.1:18888:8888"]
+    networks:
+      servernet:
+        aliases: [caldera-web.test]
+      uiport: {}
+
+  sandcat:
+    image: prizma-lab-sandcat:local
+    build:
+      context: ./sandcat/gocat
+      dockerfile: ../../lab/Dockerfile.sandcat
+    command: ["-server", "http://caldera-web.test:8888", "-c2", "HTTP", "-httpProxyGateway", "http://proxy:3128", "-v"]
+    depends_on: [proxy, caldera]
+    restart: unless-stopped
+    networks: [clientnet]
+
+networks:
+  clientnet: {internal: true}
+  servernet: {internal: true}
+  management: {internal: true}
+  uiport: {}
+volumes:
+  waf-traffic: {}
+  http-capture: {}
+  service-token: {}
+  proxy-secrets: {}
+  web-tls: {}
+  caldera-full-data: {}
