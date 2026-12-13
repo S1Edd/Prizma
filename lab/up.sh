@@ -33,8 +33,8 @@ sh "$ROOT/lab/ensure-proxy-tls.sh" "$PROXY_TLS"
 # Generate only missing local lab state. Existing credentials and certificates stay intact.
 if [ ! -f "$SPM/.env" ]; then
   umask 077
-  printf 'BASIC_AUTH_USERNAME=admin\nBASIC_AUTH_PASSWORD=%s\n' "$(openssl rand -hex 16)" > "$SPM/.env"
-  echo "Created SPM credentials in $SPM/.env"
+  printf 'BASIC_AUTH_USERNAME=admin\nBASIC_AUTH_PASSWORD=12341234!\n' > "$SPM/.env"
+  echo "Created demo SPM credentials in $SPM/.env"
 fi
 mkdir -p "$TLS"
 if [ ! -f "$TLS/server.crt" ] || [ ! -f "$TLS/server.key" ]; then
