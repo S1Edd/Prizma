@@ -29,7 +29,7 @@ class Contact(BaseWorld):
             profile['paw'] = profile.get('paw')
             profile['contact'] = profile.get('contact', self.name)
             agent, instructions = await self.contact_svc.handle_heartbeat(**profile)
-            test_task = await self.contact_svc.get_service('channel_test_svc').next_test(agent.paw) if 'channel_test' not in profile else None
+            test_task = await self.contact_svc.get_service('channel_test_svc').next_test(agent.paw) if 'channel_test' not in profile and not profile.get('results') else None
             response = dict(paw=agent.paw,
                             sleep=await agent.calculate_sleep(),
                             watchdog=agent.watchdog,
