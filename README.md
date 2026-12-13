@@ -1,39 +1,118 @@
-# Стенд CALDERA — SPM — Sandcat
+# Prizma: учебный стенд CALDERA, SPM и Sandcat
 
-Одна команда для сборки и запуска: `./lab/up.sh` из `~/dipl/Prizma`.
-Скрипт копирует текущие исходники CALDERA и UI SPM в контекст сборки,
-затем запускает `lab.compose.yml`. Исходники в `caldera/`, `sandcat/`
-и `../spm/secure-proxy-manager/` остаются на своих местах.
-Старые файлы предыдущего стенда перенесены в `~/dipl/Prizma-archive-20261130/`;
-прежний Docker том CALDERA сохранён и не используется новым запуском.
+Локальный Docker Compose стенд для наблюдения за HTTP трафиком через Squid и SPM.
+CALDERA находится в отдельной серверной сети, клиентский контейнер Sandcat — во
+внутренней сети. Единственный маршрут для тестового HTTP запроса из клиентской
+сети к серверу проходит через прокси.
 
-## Состав
-
-- `caldera`: внешний сервер в сети `servernet`, интерфейс на http://127.0.0.1:18888.
-- `sandcat`: агент на Alpine в изолированной `clientnet`.
-- `proxy`: Squid из основного репозитория SPM, доступен агенту как `proxy:3128`.
-- `waf`, `backend`, `web`: компоненты того же SPM, интерфейс на https://127.0.0.1:18443.
-- Агент и сервер не имеют общей Docker сети. Доступ от агента к CALDERA задаётся через `-httpProxyGateway http://proxy:3128`.
-- SPM использует свои `config/`, `data/`, `logs/` и `.env` из `../spm/secure-proxy-manager/`.
-
-Для запуска нужны Docker Compose, rsync и доступ к базовым образам.
-Если `prizma-caldera:web` отсутствует, `up.sh` соберёт его из локальной
-копии CALDERA. Её собранный интерфейс входит в образ стенда.
-
-## Проверка
-
-```sh
-cd ~/dipl/Prizma
-./lab/up.sh
-docker compose -f lab.compose.yml ps
-docker compose -f lab.compose.yml logs --tail=80 caldera sandcat proxy waf
+```mermaid
+flowchart LR
+    A["Клиентский контейнер<br/>sandcat"] -->|HTTP proxy :3128| P["Squid<br/>proxy"]
+    P -->|ICAP запрос и ответ| W["SPM WAF"]
+    P -->|HTTP| C["CALDERA<br/>servernet"]
+    W --> B["SPM backend и web"]
 ```
 
-Открой CALDERA, выбери агента во вкладке тестов и нажми
-«Проверить whoami через все каналы». Следи за пятью статусами, а
-причину `no_response` уточняй по `proxy` и `waf` логам SPM.
-Без сопоставления записи SPM статус не доказывает блокировку.
+Контейнер Sandcat **не подключается к CALDERA автоматически**. При запуске стенда
+он остаётся в режиме ожидания; проверку можно начать вручную после осмотра сети.
 
-Повторная сборка после изменений в CALDERA, Sandcat или SPM:
-`./lab/up.sh`. Остановить стенд без удаления данных:
-`docker compose -f lab.compose.yml down`.
+## Что понадобится
+
+- Linux с Docker и Docker Compose, `rsync` и `openssl`.
+- Исходники этого проекта в каталоге `Prizma/`.
+- **Доработанный** Secure Proxy Manager в соседнем каталоге
+  `../spm/secure-proxy-manager/`. Обычная копия upstream SPM не включает местные
+  изменения для захвата HTTP и отображения его в интерфейсе. При передаче стенда
+  другому человеку нужно передать также эти изменения SPM.
+- Доступ к базовым Docker образам и пакетам при первой сборке.
+
+Ожидаемое расположение:
+
+```text
+dipl/
+├── Prizma/
+│   ├── lab/up.sh
+│   ├── lab.compose.yml
+│   ├── caldera/
+│   └── sandcat/
+└── spm/
+    └── secure-proxy-manager/
+```
+
+## Запуск
+
+В каталоге `Prizma`:
+
+```sh
+./lab/up.sh
+```
+
+Скрипт подготовит контексты сборки из локальных исходников, создаст при
+отсутствии `../spm/secure-proxy-manager/.env` со случайным паролем, создаст
+локальный сертификат CALDERA и соберёт образы. Существующий пароль не
+перезаписывается. Посмотреть созданный пароль можно в локальном файле `.env`
+SPM. Этот файл не нужно передавать вместе с проектом.
+
+После запуска проверьте состояние:
+
+```sh
+docker compose -f lab.compose.yml ps
+docker compose -f lab.compose.yml logs --tail=40 proxy waf caldera
+```
+
+| Сервис | Адрес на машине | Назначение |
+| --- | --- | --- |
+| CALDERA | http://127.0.0.1:18888 | Веб интерфейс |
+| CALDERA HTTP | http://127.0.0.1:18080 | Страница для проверки GET |
+| CALDERA HTTPS | https://127.0.0.1:18444 | Локальный TLS, тестовый сертификат |
+| SPM | https://127.0.0.1:18443 | Интерфейс прокси и WAF |
+
+Хостовые порты привязаны к `127.0.0.1`. Учётные записи CALDERA при запуске
+с `--insecure` берутся из `caldera/conf/default.yml`; перед публикацией
+конфигурацию и учётные записи необходимо заменить.
+
+## Проверка прокси без запуска агента
+
+```sh
+docker compose -f lab.compose.yml exec -T sandcat \
+  curl -x http://proxy:3128 -i http://172.27.0.2:80/
+```
+
+Ожидается HTTP 200 и HTML страницы CALDERA. В `lab/squid.conf` для этого
+разрешён только запрос `GET /` к `172.27.0.2:80` из клиентской сети;
+остальной доступ к адресам определяется отдельными правилами. Данные запроса
+проходят через ICAP WAF. Если Docker назначил серверной сети другой адрес,
+уточните его через `docker compose -f lab.compose.yml exec caldera hostname -i`
+и обновите точное значение ACL в `lab/squid.conf`.
+
+## Обновление и остановка
+
+После изменения исходников или конфигурации повторно выполните `./lab/up.sh`.
+Проверить синтаксис Squid до пересоздания контейнера:
+
+```sh
+docker compose -f lab.compose.yml run --rm --no-deps \
+  --entrypoint squid proxy -k parse -f /lab/squid.conf
+```
+
+Остановить контейнеры, сохранив Docker тома:
+
+```sh
+docker compose -f lab.compose.yml down
+```
+
+Не используйте `down -v`, если нужны сохранённые данные CALDERA и SPM.
+
+## Где искать неисправность
+
+- `TCP_DENIED/403` в журнале Squid: проверьте адрес, порт и порядок
+  `http_access` в `lab/squid.conf`.
+- Страница CALDERA не открывается: проверьте `docker compose -f lab.compose.yml
+  logs --tail=80 caldera` и наличие `state/caldera-tls/server.crt`.
+- Нет событий WAF: проверьте состояние `waf`, строки `icap_service` в конфиге
+  Squid и журналы `proxy` и `waf`.
+- Ошибка сборки образа SPM: проверьте расположение соседнего каталога SPM и
+  выполните `./lab/up.sh` из `Prizma`.
+
+Файлы `state/caldera-tls/`, `state/proxy-tls/ca-bundle.crt`, `captures/`
+и локальные архивы не предназначены для коммита.

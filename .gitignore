@@ -1,2 +1,11 @@
-
 **/.git-backup/
+
+# Generated lab state and local captures
+/state/caldera-tls/
+/lab/caldera-context/.dockerignore
+/state/proxy-tls/ca-bundle.crt
+/captures/
+/*.zip
+/sandcat/sandcat
+/caldera/conf/*.empty-backup
+/lab/caldera-context/conf/*.empty-backup

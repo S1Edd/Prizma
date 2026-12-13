@@ -4,7 +4,6 @@ import { inject, onMounted, onBeforeUnmount, ref } from "vue";
 const api = inject("$api");
 const agents = ref([]);
 const selectedPaw = ref("");
-const testData = ref("SPM-TEST-hello");
 const run = ref(null);
 const history = ref([]);
 const error = ref("");
@@ -44,30 +43,6 @@ async function selectRun(runId) {
   await refreshRun();
 }
 
-async function startRun() {
-  if (!selectedPaw.value || busy.value) return;
-  error.value = "";
-  const byteLength = new TextEncoder().encode(testData.value).length;
-  if (byteLength < 1 || byteLength > 256) {
-    error.value = "Test string must contain 1–256 UTF-8 bytes";
-    return;
-  }
-  busy.value = true;
-  try {
-    const response = await api.post("/api/v2/channel-tests", {
-      paw: selectedPaw.value,
-      data: testData.value,
-    });
-    run.value = response.data;
-    await refreshRun();
-    await loadHistory();
-  } catch (err) {
-    error.value = err.response?.data?.message || "Could not start test run";
-  } finally {
-    busy.value = false;
-  }
-}
-
 async function startWhoami() {
   if (!selectedPaw.value || busy.value) return;
   error.value = "";
@@ -95,7 +70,7 @@ onBeforeUnmount(() => clearInterval(poller));
 <template>
   <section class="content">
     <h2>Channel tests</h2>
-    <p>Choose an agent and start a test series. The result table refreshes automatically.</p>
+    <p>Выберите агента и запустите проверку whoami по каналам. Таблица результатов обновляется автоматически.</p>
     <div class="field is-grouped">
       <div class="control">
         <div class="select">
@@ -106,14 +81,6 @@ onBeforeUnmount(() => clearInterval(poller));
             </option>
           </select>
         </div>
-      </div>
-      <div class="control">
-        <input v-model="testData" class="input" type="text" aria-label="Test string" placeholder="Test string" />
-      </div>
-      <div class="control">
-        <button class="button is-primary" :disabled="!selectedPaw || !testData || busy" @click="startRun">
-          Start test
-        </button>
       </div>
       <div class="control">
         <button class="button is-info" :disabled="!selectedPaw || busy" @click="startWhoami">

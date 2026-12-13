@@ -9,6 +9,7 @@ from rich.theme import Theme
 import sys
 import warnings
 import subprocess
+import ssl
 
 import aiohttp_apispec
 from aiohttp_apispec import validation_middleware
@@ -70,9 +71,13 @@ async def start_server():
     await auth_svc.apply(app_svc.application, BaseWorld.get_config("users"))
     runner = web.AppRunner(app_svc.application)
     await runner.setup()
-    await web.TCPSite(
-        runner, BaseWorld.get_config("host"), BaseWorld.get_config("port")
-    ).start()
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain("/srv/caldera/tls/server.crt","/srv/caldera/tls/server.key")
+
+    await web.TCPSite(runner, "0.0.0.0", 80).start()
+    await web.TCPSite(runner, "0.0.0.0", 443, ssl_context=tls).start()
+    await web.TCPSite(runner, BaseWorld.get_config("host"), BaseWorld.get_config("port")).start()
+
 
 
 def run_tasks(services, run_vue_server=False):

@@ -7,6 +7,7 @@ services:
     environment:
       WAF_TRAFFIC_LOG_PATH: /var/lib/waf/waf_traffic.jsonl
       HTTP_CAPTURE_ENABLED: "1"
+    group_add: ["13"]
     volumes:
       - ../spm/secure-proxy-manager/config:/config:ro
       - waf-traffic:/var/lib/waf
@@ -75,21 +76,21 @@ services:
       dockerfile: ../Dockerfile.caldera
     volumes:
       - caldera-full-data:/srv/caldera/data
+      - ./state/caldera-tls:/srv/caldera/tls:ro
     command: ["--insecure", "--plugins", "access,atomic,compass,debrief,fieldmanual,manx,response,sandcat,stockpile,training,magma"]
-    ports: ["127.0.0.1:18888:8888"]
+    ports: ["127.0.0.1:18080:80", "127.0.0.1:18444:443", "127.0.0.1:18888:8888"]
     networks:
       servernet:
         aliases: [caldera-web.test]
       uiport: {}
 
   sandcat:
+    restart: "no"
     image: prizma-lab-sandcat:local
     build:
       context: ./sandcat/gocat
       dockerfile: ../../lab/Dockerfile.sandcat
-    command: ["-server", "http://caldera-web.test:8888", "-c2", "HTTP", "-httpProxyGateway", "http://proxy:3128", "-v"]
     depends_on: [proxy, caldera]
-    restart: unless-stopped
     networks: [clientnet]
 
 networks:

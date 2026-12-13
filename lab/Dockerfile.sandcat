@@ -6,6 +6,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -o /sandcat .
 
 FROM alpine:3.24.4
-RUN apk add --no-cache ca-certificates
-COPY --from=builder /sandcat /usr/local/bin/sandcat
-ENTRYPOINT ["/usr/local/bin/sandcat"]
+RUN apk add --no-cache ca-certificates curl
+WORKDIR /
+COPY --from=builder /sandcat /sandcat
+CMD ["tail", "-f", "/dev/null"]
