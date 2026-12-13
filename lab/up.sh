@@ -6,18 +6,29 @@ SPM="$ROOT/../spm/secure-proxy-manager"
 TLS="$ROOT/state/caldera-tls"
 PROXY_TLS="$ROOT/state/proxy-tls"
 
-for tool in docker rsync openssl; do
+for tool in docker rsync openssl git; do
   command -v "$tool" >/dev/null 2>&1 || { echo "Missing required command: $tool" >&2; exit 1; }
 done
 docker compose version >/dev/null
-test -f "$SPM/proxy/Dockerfile" || { echo "Place secure-proxy-manager in $SPM" >&2; exit 1; }
+
+# Keep SPM as the sibling source tree. Fresh installations start from a pinned
+# upstream revision and apply only the source changes shipped with this lab.
+if [ ! -d "$SPM" ]; then
+  mkdir -p "$(dirname "$SPM")"
+  git clone https://github.com/fabriziosalmi/secure-proxy-manager.git "$SPM"
+  git -C "$SPM" checkout --detach c800bc5
+fi
+test -f "$SPM/proxy/Dockerfile" || { echo "Missing SPM sources in $SPM" >&2; exit 1; }
 test -f "$SPM/ui/Dockerfile" || { echo "Missing SPM UI sources in $SPM/ui" >&2; exit 1; }
-test -f "$SPM/waf-go/capture.go" && test -f "$SPM/backend-go/internal/handlers/http_capture.go" || {
-  echo "This lab requires the locally modified SPM with HTTP capture; share those changes too" >&2; exit 1;
-}
-test -f "$PROXY_TLS/leaf.crt" && test -f "$PROXY_TLS/leaf.key" && test -f "$PROXY_TLS/ca.crt" || {
-  echo "Missing proxy TLS files in $PROXY_TLS" >&2; exit 1;
-}
+if [ ! -f "$SPM/waf-go/capture.go" ] || [ ! -f "$SPM/backend-go/internal/handlers/http_capture.go" ]; then
+  git -C "$SPM" apply --check "$ROOT/lab/spm-capture.patch" || {
+    echo "Existing SPM differs from the lab base; keep your changes and inspect the patch" >&2
+    exit 1
+  }
+  git -C "$SPM" apply "$ROOT/lab/spm-capture.patch"
+  echo "Applied the lab's SPM HTTP capture patch"
+fi
+sh "$ROOT/lab/ensure-proxy-tls.sh" "$PROXY_TLS"
 
 # Generate only missing local lab state. Existing credentials and certificates stay intact.
 if [ ! -f "$SPM/.env" ]; then

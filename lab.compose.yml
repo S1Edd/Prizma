@@ -82,6 +82,7 @@ services:
     networks:
       servernet:
         aliases: [caldera-web.test]
+        ipv4_address: 198.18.42.2
       uiport: {}
 
   sandcat:
@@ -95,7 +96,11 @@ services:
 
 networks:
   clientnet: {internal: true}
-  servernet: {internal: true}
+  servernet:
+    internal: true
+    ipam:
+      config:
+        - subnet: 198.18.42.0/24
   management: {internal: true}
   uiport: {}
 volumes:

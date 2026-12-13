@@ -3,7 +3,7 @@
 # Generated lab state and local captures
 /state/caldera-tls/
 /lab/caldera-context/.dockerignore
-/state/proxy-tls/ca-bundle.crt
+/state/proxy-tls/
 /captures/
 /*.zip
 /sandcat/sandcat
