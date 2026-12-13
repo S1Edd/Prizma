@@ -9,7 +9,7 @@ services:
       HTTP_CAPTURE_ENABLED: "1"
     group_add: ["13"]
     volumes:
-      - ./spm/secure-proxy-manager/config:/config:ro
+      - ./state/spm/config:/config:ro
       - waf-traffic:/var/lib/waf
       - http-capture:/var/lib/spm-capture
       - service-token:/var/lib/spm-service-token:ro
@@ -24,15 +24,16 @@ services:
     image: prizma-lab-backend:local
     build:
       context: ./spm/secure-proxy-manager/backend-go
-    env_file: ./spm/secure-proxy-manager/.env
     environment:
+      BASIC_AUTH_USERNAME: admin
+      BASIC_AUTH_PASSWORD: "12341234!"
       PROXY_HOST: proxy
       PROXY_PORT: "3128"
       WAF_TRAFFIC_LOG_PATH: /var/lib/waf/waf_traffic.jsonl
     volumes:
-      - ./spm/secure-proxy-manager/config:/config
-      - ./spm/secure-proxy-manager/data:/data
-      - ./spm/secure-proxy-manager/logs:/logs
+      - ./state/spm/config:/config
+      - ./state/spm/data:/data
+      - spm-logs:/logs
       - http-capture:/var/lib/spm-capture
       - service-token:/var/lib/spm-service-token
       - proxy-secrets:/secrets
@@ -60,11 +61,11 @@ services:
     image: prizma-lab-proxy:local
     build:
       context: ./spm/secure-proxy-manager/proxy
-    entrypoint: ["squid", "-N", "-f", "/lab/squid.conf"]
+    entrypoint: ["sh", "-c", "chown proxy:proxy /var/log/squid && exec squid -N -f /lab/squid.conf"]
     volumes:
       - ./lab/squid.conf:/lab/squid.conf:ro
       - ./state/proxy-tls:/tls:ro
-      - ./spm/secure-proxy-manager/logs:/var/log/squid
+      - spm-logs:/var/log/squid
     depends_on:
       waf: {condition: service_healthy}
     networks:
@@ -115,6 +116,7 @@ networks:
   management: {internal: true}
   uiport: {}
 volumes:
+  spm-logs: {}
   waf-traffic: {}
   http-capture: {}
   service-token: {}

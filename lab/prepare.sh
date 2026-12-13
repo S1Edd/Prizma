@@ -20,6 +20,4 @@ SPM_UI="$ROOT/spm/secure-proxy-manager/ui"
 rsync -a --delete --exclude 'node_modules/' --exclude 'dist/' \
   "$SPM_UI/" "$ROOT/lab/spm-web-context/ui/"
 cp "$SPM_UI/Dockerfile" "$ROOT/lab/Dockerfile.spm-web"
-# The SPM proxy Dockerfile copies squid.conf from its own build context.
-# Compose separately mounts the same lab configuration at runtime.
-cp "$ROOT/lab/squid.conf" "$ROOT/spm/secure-proxy-manager/proxy/squid.conf"
+# The lab Squid configuration is mounted by Compose at runtime.

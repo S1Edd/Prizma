@@ -1,0 +1,118 @@
+name: Dependabot auto-merge
+
+# Turns on GitHub auto-merge for Dependabot pull requests that only bump patch
+# or minor versions, and turns it off again if a later push makes the pull
+# request stop qualifying. Auto-merge waits for every required status check of
+# the branch protection, so nothing merges unless CI is green.
+#
+# Two independent checks must both pass:
+#   1. fetch-metadata's update-type (the highest change in the pull request)
+#   2. every "from X to Y" version pair in the title and body, and every row of
+#      a grouped update's table, keeps the same major version
+# The second exists because Dependabot has been seen to retarget a pull request
+# to a new major on rebase while keeping the old commit metadata: vitest
+# 4.1.6 -> 5.0.1 was reported as semver-patch 4.1.9, and fetch-metadata trusted it.
+#
+# `pull_request`, not `pull_request_target`: this job never checks out the pull
+# request's code, and on Dependabot events the token is read-only unless the
+# permissions below raise it.
+on: pull_request
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'fabriziosalmi/secure-proxy-manager'
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Dependabot metadata
+        id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      - name: Decide (patch and minor only)
+        id: decide
+        env:
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          # GitHub runs this with `bash -e -o pipefail`, and grep exits 1 when it
+          # finds nothing: every grep below is tolerated with `|| true`.
+          set -u
+          ok=true; why="patch or minor"
+          V='`?(v|>=|\^|~)?[0-9][^ `|]*`?'
+          pairs="$RUNNER_TEMP/pairs"
+          {
+            printf '%s\n%s\n' "$TITLE" "$BODY" | { grep -oE "from $V to $V" || true; } | sed -E 's/^from //; s/ to / /'
+            printf '%s\n' "$BODY" | { grep -oE "^\| .* \| $V \| $V \|" || true; } | awk -F'|' '{print $(NF-2), $(NF-1)}'
+          } | tr -d '`' | sort -u > "$pairs"
+          if [ ! -s "$pairs" ]; then ok=false; why="no version pair found in title or body"; fi
+          # A Docker digest re-pin is not a version change: the tag is unchanged
+          # and only the sha moved, so it is at most a patch. Dependabot writes
+          # the pair as two bare hex strings, and because a digest usually
+          # starts with digits the numeric comparison below read
+          # `28bd5fe` -> `294b683` as a major bump of 28 -> 294. Every
+          # digest-only update ever opened was refused on that reading — #255
+          # and #329 sat for three weeks with the log line
+          # "major version change: 28bd5fe -> 294b683".
+          # The hex test already excludes every real version string, because a
+          # version carries a dot or a suffix and "." is not a hex digit:
+          # 4.1.2, 1.31.6-alpine and v1.102.5 all fail it. The length floor
+          # then rules out a short bare number. Requiring a letter a-f as well
+          # was tried and rejected: it refused ubuntu `3131b4c` -> `2260313`,
+          # whose second digest happens to be all digits, which is exactly the
+          # pull request this is meant to unblock.
+          is_digest() {
+            case "$1" in
+              *[!0-9a-f]*) return 1 ;;
+            esac
+            [ ${#1} -ge 7 ]
+          }
+          # The update-type check used to run first and refused every digest
+          # re-pin before is_digest was ever consulted: Dependabot reports a
+          # digest-only update as semver-major (#390 was refused with
+          # "metadata update-type is 'version-update:semver-major'"). So the
+          # pairs are read first, and a Docker update whose every pair is a
+          # digest passes the update-type check.
+          all_digest=true
+          while read -r a b; do
+            is_digest "$a" && is_digest "$b" || all_digest=false
+          done < "$pairs"
+          [ -s "$pairs" ] || all_digest=false
+          case "$UPDATE_TYPE" in
+            version-update:semver-patch|version-update:semver-minor) ;;
+            *) if [ "$ECOSYSTEM" = "docker" ] && [ "$all_digest" = true ]; then :; else
+                 ok=false; why="metadata update-type is '${UPDATE_TYPE:-none}'"; fi ;;
+          esac
+          # Actions run inside the release job, which holds packages: write and
+          # id-token: write. An update to one is read by a person.
+          if [ "$ECOSYSTEM" = "github_actions" ]; then ok=false; why="github-actions updates are reviewed by hand"; fi
+          while read -r a b; do
+            if is_digest "$a" && is_digest "$b"; then continue; fi
+            x=$(printf '%s' "$a" | sed -E 's/^[^0-9]*//; s/[^0-9].*//')
+            y=$(printf '%s' "$b" | sed -E 's/^[^0-9]*//; s/[^0-9].*//')
+            if [ -z "$x" ] || [ "$x" != "$y" ]; then ok=false; why="major version change: $a -> $b"; break; fi
+          done < "$pairs"
+          echo "Decision: ok=$ok ($why), $(wc -l < "$pairs" | tr -d ' ') version pairs checked"
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+
+      - name: Enable auto-merge
+        if: steps.decide.outputs.ok == 'true'
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # A rebase can retarget the pull request to a new major after auto-merge
+      # was already on: switch it off rather than let it merge.
+      - name: Disable auto-merge
+        # always(): if Decide itself fails, fail closed and switch auto-merge off.
+        if: always() && steps.decide.outputs.ok != 'true' && github.event.pull_request.auto_merge != null
+        run: gh pr merge --disable-auto "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

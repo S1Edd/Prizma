@@ -1,0 +1,81 @@
+*.log
+logs/*
+!logs/.gitkeep
+
+# Database
+data/
+*.db
+*.sqlite
+
+# Go build artifacts
+waf-go/secure-proxy-waf
+waf-go/waf-server
+backend-go/cmd/server/server
+*.exe
+*.test
+*.out
+
+# Python (legacy)
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Environment
+.env
+.env.local
+
+# Node.js / React UI
+node_modules/
+dist/
+npm-debug.log
+yarn-error.log
+.eslintcache
+
+# Playwright E2E artifacts
+ui/test-results/
+ui/playwright-report/
+ui/playwright-report-layout/
+ui/playwright/.cache/
+
+# OS generated files
+.DS_Store
+._*
+Thumbs.db
+
+# Docs build
+docs/node_modules/
+docs/site/
+
+# Deploy (internal)
+deploy.sh
+
+# Project planning
+NEWFEATURES.md
+PLAN.md
+
+# Runtime artifacts written by containers on first boot
+config/dnsmasq.d/
+config/squid_settings.env
+config/custom_squid_extra.conf
+config/domain_acl_status.json
+
+# TLS material — NEVER commit. The SSL-bump CA is generated per-deployment at
+# first boot (proxy/generate_squid_conf.sh). Committing it shares one private key
+# with every user and enables MITM of all bumped TLS. The key and the
+# certificate database live in ssl/; config/ holds the certificate, and the key
+# and database of versions before the move.
+ssl/
+config/*.pem
+config/ssl_db/
+config/ssl_ca_status.json
+
+# Claude Code working directory (worktrees, settings, transcripts)
+.claude/
+
+# Written by deploy/install.sh (production compose, selected via COMPOSE_FILE)
+compose.prod.yml
+
+# scripts/measure-backend-startup.sh outputs
+.measure-startup/

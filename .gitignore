@@ -1,7 +1,9 @@
 **/.git-backup/
 
-# SPM source and its local runtime state are bootstrapped inside Prizma
-/spm/
+# SPM source is versioned; only local runtime files and the previous checkout are ignored.
+/state/spm/
+/state/spm-source-backup/
+/spm/secure-proxy-manager/.git/
 
 # Generated lab state and local captures
 /state/caldera-tls/

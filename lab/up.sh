@@ -6,36 +6,25 @@ SPM="$ROOT/spm/secure-proxy-manager"
 TLS="$ROOT/state/caldera-tls"
 PROXY_TLS="$ROOT/state/proxy-tls"
 
-for tool in docker rsync openssl git; do
+for tool in docker rsync openssl; do
   command -v "$tool" >/dev/null 2>&1 || { echo "Missing required command: $tool" >&2; exit 1; }
 done
 docker compose version >/dev/null
 
-# Bootstrap SPM inside this repository from a pinned upstream revision.
-# Apply the source changes shipped with the lab on a fresh checkout.
-if [ ! -d "$SPM" ]; then
-  mkdir -p "$(dirname "$SPM")"
-  git clone https://github.com/fabriziosalmi/secure-proxy-manager.git "$SPM"
-  git -C "$SPM" checkout --detach c800bc5
-fi
+# SPM source and its lab changes are included in this repository.
 test -f "$SPM/proxy/Dockerfile" || { echo "Missing SPM sources in $SPM" >&2; exit 1; }
 test -f "$SPM/ui/Dockerfile" || { echo "Missing SPM UI sources in $SPM/ui" >&2; exit 1; }
-if [ ! -f "$SPM/waf-go/capture.go" ] || [ ! -f "$SPM/backend-go/internal/handlers/http_capture.go" ]; then
-  git -C "$SPM" apply --check "$ROOT/lab/spm-capture.patch" || {
-    echo "Existing SPM differs from the lab base; keep your changes and inspect the patch" >&2
-    exit 1
-  }
-  git -C "$SPM" apply "$ROOT/lab/spm-capture.patch"
-  echo "Applied the lab's SPM HTTP capture patch"
+test -f "$SPM/waf-go/capture.go" || { echo "Missing SPM lab changes in $SPM" >&2; exit 1; }
+
+# Keep writable SPM files outside the versioned source directory.
+SPM_STATE="$ROOT/state/spm"
+mkdir -p "$SPM_STATE/data"
+if [ ! -d "$SPM_STATE/config" ]; then
+  cp -a "$SPM/config" "$SPM_STATE/config"
 fi
 sh "$ROOT/lab/ensure-proxy-tls.sh" "$PROXY_TLS"
 
-# Generate only missing local lab state. Existing credentials and certificates stay intact.
-if [ ! -f "$SPM/.env" ]; then
-  umask 077
-  printf 'BASIC_AUTH_USERNAME=admin\nBASIC_AUTH_PASSWORD=12341234!\n' > "$SPM/.env"
-  echo "Created demo SPM credentials in $SPM/.env"
-fi
+# Generate only missing local certificates. Existing files stay intact.
 mkdir -p "$TLS"
 if [ ! -f "$TLS/server.crt" ] || [ ! -f "$TLS/server.key" ]; then
   umask 077

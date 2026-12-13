@@ -1,0 +1,224 @@
+# HTTP → HTTPS redirect
+server {
+    listen 8011;
+    server_tokens off;
+
+    # Health check on HTTP (for Docker healthcheck)
+    location = /health {
+        access_log off;
+        default_type application/json;
+        return 200 '{"status":"healthy","service":"secure-proxy-ui"}';
+    }
+
+    # WPAD auto-discovery: browsers request http://wpad.local/wpad.dat.
+    # PAC_FALLBACK is empty, or "; DIRECT" with PAC_FALLBACK_DIRECT=true
+    # (docker-entrypoint.sh): without it a browser does not bypass a proxy
+    # that is down.
+    location = /wpad.dat {
+        access_log off;
+        default_type application/x-ns-proxy-autoconfig;
+        return 200 'function FindProxyForURL(url, host) {
+  if (isInNet(host, "10.0.0.0", "255.0.0.0")) return "DIRECT";
+  if (isInNet(host, "172.16.0.0", "255.240.0.0")) return "DIRECT";
+  if (isInNet(host, "192.168.0.0", "255.255.0.0")) return "DIRECT";
+  if (host === "localhost" || host === "127.0.0.1") return "DIRECT";
+  return "PROXY $host:3128${PAC_FALLBACK}";
+}';
+    }
+
+    # The SSL-bump CA certificate, for devices to install (/setup). Public:
+    # Squid presents it on every bumped connection anyway. Also on plain HTTP,
+    # for a device that does not trust this dashboard's certificate yet;
+    # /setup shows the fingerprint to compare.
+    location = /ca.crt {
+        limit_req zone=api burst=20 nodelay;
+        proxy_pass         http://spm_backend/api/client-setup/ca.crt;
+        proxy_set_header   Host            $host;
+        proxy_set_header   X-Real-IP       $remote_addr;
+        proxy_set_header   X-Forwarded-For $remote_addr;
+    }
+
+    # Let's Encrypt ACME challenge (must be on HTTP)
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    # Redirect everything else to HTTPS
+    location / {
+        return 301 https://$host:8443$request_uri;
+    }
+}
+
+# The backend is looked up again while nginx runs. A bare name in proxy_pass
+# was resolved once at start: when the backend container was recreated
+# alone it came back on a new address, and every /api request answered 502
+# until web was restarted (v3.18.2: nginx kept 172.18.0.2, the
+# backend was on 172.18.0.3). The resolver is the container's own (Docker's
+# 127.0.0.11), read by the entrypoint from /etc/resolv.conf.
+resolver ${NGINX_RESOLVER} valid=10s;
+upstream spm_backend {
+    zone spm_backend 64k;
+    server ${BACKEND_HOST}:${BACKEND_PORT}${BACKEND_RESOLVE};
+}
+
+# Rate-limiting zones
+limit_req_zone $binary_remote_addr zone=api:10m rate=20r/s;
+# Failed logins are limited by the backend (MAX_LOGIN_ATTEMPTS per window per
+# address, reserved before bcrypt runs). A "login" zone used to be defined
+# here and applied to no location.
+
+# HTTPS server
+server {
+    listen 8443 ssl http2;
+    server_tokens off;
+
+    ssl_certificate     /etc/nginx/ssl/server.crt;
+    ssl_certificate_key /etc/nginx/ssl/server.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+    ssl_prefer_server_ciphers on;
+    ssl_session_cache   shared:SSL:50m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    # Gzip compression — ~75% bandwidth savings for text assets
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 6;
+    gzip_min_length 256;
+    gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript image/svg+xml;
+
+    # Body size limit
+    client_max_body_size 10M;
+
+    # HSTS — tell browser to always use HTTPS
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+    # Security headers
+    add_header X-Content-Type-Options     "nosniff"                                always;
+    add_header X-Frame-Options            "SAMEORIGIN"                             always;
+    add_header X-XSS-Protection           "1; mode=block"                          always;
+    add_header Referrer-Policy            "strict-origin-when-cross-origin"        always;
+    add_header Permissions-Policy         "camera=(), microphone=(), geolocation=()" always;
+    add_header Content-Security-Policy    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'" always;
+
+    # WPAD on HTTPS too
+    location = /wpad.dat {
+        access_log off;
+        default_type application/x-ns-proxy-autoconfig;
+        return 200 'function FindProxyForURL(url, host) {
+  if (isInNet(host, "10.0.0.0", "255.0.0.0")) return "DIRECT";
+  if (isInNet(host, "172.16.0.0", "255.240.0.0")) return "DIRECT";
+  if (isInNet(host, "192.168.0.0", "255.255.0.0")) return "DIRECT";
+  if (host === "localhost" || host === "127.0.0.1") return "DIRECT";
+  return "PROXY $host:3128${PAC_FALLBACK}";
+}';
+    }
+
+    # The SSL-bump CA certificate, for devices to install (/setup). Public:
+    # Squid presents it on every bumped connection anyway. Also on plain HTTP,
+    # for a device that does not trust this dashboard's certificate yet;
+    # /setup shows the fingerprint to compare.
+    location = /ca.crt {
+        limit_req zone=api burst=20 nodelay;
+        proxy_pass         http://spm_backend/api/client-setup/ca.crt;
+        proxy_set_header   Host            $host;
+        proxy_set_header   X-Real-IP       $remote_addr;
+        proxy_set_header   X-Forwarded-For $remote_addr;
+    }
+
+    # WebSocket upgrade — must come before the generic /api/ block
+    location /api/ws/ {
+        # The only /api path without a request limit: an unauthenticated
+        # client could send it anything at line rate.
+        limit_req zone=api burst=20 nodelay;
+
+        proxy_pass            http://spm_backend/api/ws/;
+        proxy_http_version    1.1;
+        proxy_set_header      Upgrade           $http_upgrade;
+        proxy_set_header      Connection        "upgrade";
+        proxy_set_header      Host              $host;
+        proxy_set_header      X-Real-IP         $remote_addr;
+        # $remote_addr, NOT $proxy_add_x_forwarded_for: the latter PREPENDS the
+        # client-supplied X-Forwarded-For, and the backend keys its failed-login
+        # lockout and per-IP rate limit on the LEFT-MOST entry (auth.clientIP).
+        # An attacker rotating the header would therefore never accumulate
+        # failures under any key, making MAX_LOGIN_ATTEMPTS unenforceable.
+        # nginx is the only proxy in this topology, so replacing is correct.
+        proxy_set_header      X-Forwarded-For   $remote_addr;
+        proxy_set_header      X-Forwarded-Proto $scheme;
+        proxy_read_timeout    86400s;
+        proxy_send_timeout    86400s;
+        proxy_buffering       off;
+    }
+
+    # Service-to-service routes are not published. The WAF posts its block
+    # alerts to backend:5000 on the internal network; through this port the
+    # route was reachable by anyone who could reach the UI, guarded only by
+    # its token. ^~ makes this win over the /api/ prefix below.
+    location ^~ /api/internal/ {
+        return 404;
+    }
+
+    # API reverse proxy → Go backend
+    location /api/ {
+        limit_req zone=api burst=40 nodelay;
+
+        proxy_pass            http://spm_backend/api/;
+        proxy_http_version    1.1;
+        proxy_set_header      Connection        "";
+        proxy_set_header      Host              $host;
+        proxy_set_header      X-Real-IP         $remote_addr;
+        # $remote_addr, NOT $proxy_add_x_forwarded_for: the latter PREPENDS the
+        # client-supplied X-Forwarded-For, and the backend keys its failed-login
+        # lockout and per-IP rate limit on the LEFT-MOST entry (auth.clientIP).
+        # An attacker rotating the header would therefore never accumulate
+        # failures under any key, making MAX_LOGIN_ATTEMPTS unenforceable.
+        # nginx is the only proxy in this topology, so replacing is correct.
+        proxy_set_header      X-Forwarded-For   $remote_addr;
+        proxy_set_header      X-Forwarded-Proto $scheme;
+
+        proxy_read_timeout    ${REQUEST_TIMEOUT}s;
+        proxy_connect_timeout 10s;
+        proxy_send_timeout    ${REQUEST_TIMEOUT}s;
+
+        proxy_next_upstream       error timeout http_502 http_503 http_504;
+        proxy_next_upstream_tries 3;
+        proxy_buffering off;
+    }
+
+    # Health check on HTTPS too
+    location = /health {
+        access_log off;
+        default_type application/json;
+        return 200 '{"status":"healthy","service":"secure-proxy-ui","tls":true}';
+    }
+
+    # React SPA — all unmatched paths fall back to index.html. no-cache: the
+    # browser asks again every time (a 304 when nothing changed). index.html
+    # had no Cache-Control, so after an upgrade a browser could keep it by
+    # heuristic and load scripts that no longer exist. The files of ui/public
+    # (icons.svg, logo.svg, favicon.svg) keep their names across releases, so
+    # they are revalidated too.
+    location / {
+        root      /usr/share/nginx/html;
+        try_files $uri $uri/ /index.html;
+        add_header_inherit merge;
+        add_header Cache-Control "no-cache";
+    }
+
+    # Only Vite's output is hashed (assets/name-<hash>.js), so only it may be
+    # kept for a year without asking. This used to match every .js, .css and
+    # .svg, the unhashed files of ui/public included.
+    location ^~ /assets/ {
+        root      /usr/share/nginx/html;
+        expires   1y;
+        # An add_header here used to replace the server-level ones, so every
+        # script, stylesheet and SVG was served without HSTS, nosniff, CSP or
+        # X-Frame-Options. merge keeps them and adds Cache-Control.
+        add_header_inherit merge;
+        add_header Cache-Control "public, immutable";
+        access_log off;
+    }
+}

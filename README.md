@@ -1,5 +1,7 @@
 # Prizma: стенд CALDERA, SPM и Sandcat
 
+Исходники CALDERA, Sandcat и доработанного SPM находятся в этом репозитории. Локальные настройки и данные SPM создаются в `state/spm/` и не сохраняются в Git.
+
 ## Cтенд
 
 ```mermaid
