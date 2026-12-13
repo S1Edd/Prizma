@@ -2,7 +2,7 @@
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-SPM="$ROOT/../spm/secure-proxy-manager"
+SPM="$ROOT/spm/secure-proxy-manager"
 TLS="$ROOT/state/caldera-tls"
 PROXY_TLS="$ROOT/state/proxy-tls"
 
@@ -11,8 +11,8 @@ for tool in docker rsync openssl git; do
 done
 docker compose version >/dev/null
 
-# Keep SPM as the sibling source tree. Fresh installations start from a pinned
-# upstream revision and apply only the source changes shipped with this lab.
+# Bootstrap SPM inside this repository from a pinned upstream revision.
+# Apply the source changes shipped with the lab on a fresh checkout.
 if [ ! -d "$SPM" ]; then
   mkdir -p "$(dirname "$SPM")"
   git clone https://github.com/fabriziosalmi/secure-proxy-manager.git "$SPM"

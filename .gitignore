@@ -1,5 +1,8 @@
 **/.git-backup/
 
+# SPM source and its local runtime state are bootstrapped inside Prizma
+/spm/
+
 # Generated lab state and local captures
 /state/caldera-tls/
 /lab/caldera-context/.dockerignore

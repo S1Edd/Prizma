@@ -3,13 +3,13 @@ services:
   waf:
     image: prizma-lab-waf:local
     build:
-      context: ../spm/secure-proxy-manager/waf-go
+      context: ./spm/secure-proxy-manager/waf-go
     environment:
       WAF_TRAFFIC_LOG_PATH: /var/lib/waf/waf_traffic.jsonl
       HTTP_CAPTURE_ENABLED: "1"
     group_add: ["13"]
     volumes:
-      - ../spm/secure-proxy-manager/config:/config:ro
+      - ./spm/secure-proxy-manager/config:/config:ro
       - waf-traffic:/var/lib/waf
       - http-capture:/var/lib/spm-capture
       - service-token:/var/lib/spm-service-token:ro
@@ -23,16 +23,16 @@ services:
   backend:
     image: prizma-lab-backend:local
     build:
-      context: ../spm/secure-proxy-manager/backend-go
-    env_file: ../spm/secure-proxy-manager/.env
+      context: ./spm/secure-proxy-manager/backend-go
+    env_file: ./spm/secure-proxy-manager/.env
     environment:
       PROXY_HOST: proxy
       PROXY_PORT: "3128"
       WAF_TRAFFIC_LOG_PATH: /var/lib/waf/waf_traffic.jsonl
     volumes:
-      - ../spm/secure-proxy-manager/config:/config
-      - ../spm/secure-proxy-manager/data:/data
-      - ../spm/secure-proxy-manager/logs:/logs
+      - ./spm/secure-proxy-manager/config:/config
+      - ./spm/secure-proxy-manager/data:/data
+      - ./spm/secure-proxy-manager/logs:/logs
       - http-capture:/var/lib/spm-capture
       - service-token:/var/lib/spm-service-token
       - proxy-secrets:/secrets
@@ -59,15 +59,20 @@ services:
   proxy:
     image: prizma-lab-proxy:local
     build:
-      context: ../spm/secure-proxy-manager/proxy
+      context: ./spm/secure-proxy-manager/proxy
     entrypoint: ["squid", "-N", "-f", "/lab/squid.conf"]
     volumes:
       - ./lab/squid.conf:/lab/squid.conf:ro
       - ./state/proxy-tls:/tls:ro
-      - ../spm/secure-proxy-manager/logs:/var/log/squid
+      - ./spm/secure-proxy-manager/logs:/var/log/squid
     depends_on:
       waf: {condition: service_healthy}
-    networks: [clientnet, servernet, management]
+    networks:
+      clientnet:
+        ipv4_address: 198.18.43.2
+      servernet:
+        ipv4_address: 198.18.42.3
+      management: {}
 
   caldera:
     image: prizma-lab-caldera:local
@@ -92,10 +97,16 @@ services:
       context: ./sandcat/gocat
       dockerfile: ../../lab/Dockerfile.sandcat
     depends_on: [proxy, caldera]
-    networks: [clientnet]
+    networks:
+      clientnet:
+        ipv4_address: 198.18.43.3
 
 networks:
-  clientnet: {internal: true}
+  clientnet:
+    internal: true
+    ipam:
+      config:
+        - subnet: 198.18.43.0/24
   servernet:
     internal: true
     ipam:
