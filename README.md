@@ -46,4 +46,4 @@ docker compose -f lab.compose.yml exec sandcat sh
 ./sandcat -c2 HTTP -server http://caldera-web.test:80 -httpProxyGateway http://proxy:3128 -v
 ```
 
-`caldera-web.test` разрешается внутри Docker в `198.18.42.2`. Эта команда запускается вручную и не выполняется при `./up.sh`.
+`caldera-web.test` разрешается внутри Docker в `198.18.42.2`.
