@@ -1,8 +1,6 @@
-# Prizma: учебный стенд CALDERA, SPM и Sandcat
+# Prizma: стенд CALDERA, SPM и Sandcat
 
-Все рабочие каталоги находятся внутри `Prizma/`: `caldera/`, `sandcat/`, `spm/secure-proxy-manager/`, `lab/` и `lab.compose.yml`. При первом запуске `up.sh` сам загружает закреплённую версию SPM в `spm/` и применяет изменения из `lab/spm-capture.patch`. Для этого нужны интернет, Docker с Compose, Git, rsync и OpenSSL.
-
-## Как выглядит стенд
+## Cтенд
 
 ```mermaid
 flowchart LR
